@@ -1,0 +1,58 @@
+FROM python:3.9-slim
+
+# 设置环境变量
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH="/sandbox"
+ENV HOME="/sandbox"
+
+# 更新系统并安装必要的工具
+RUN apt-get update && apt-get install -y \
+    # 基础工具
+    curl \
+    wget \
+    unzip \
+    git \
+    # 编译工具（用于某些Python包）
+    build-essential \
+    gcc \
+    # 数据处理工具
+    sqlite3 \
+    # 文本处理工具
+    vim \
+    nano \
+    grep \
+    awk \
+    sed \
+    # 清理缓存
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# 安装Python数据分析相关包
+RUN pip install --no-cache-dir \
+    pandas \
+    numpy \
+    matplotlib \
+    seaborn \
+    jupyter \
+    plotly \
+    scikit-learn \
+    openpyxl \
+    xlrd \
+    requests \
+    beautifulsoup4
+
+# 创建沙箱目录
+RUN mkdir -p /sandbox && chmod 755 /sandbox
+
+# 创建非特权用户
+RUN useradd -m -u 1000 sandboxuser && \
+    chown -R sandboxuser:sandboxuser /sandbox
+
+# 设置工作目录
+WORKDIR /sandbox
+
+# 切换到非特权用户
+USER sandboxuser
+
+# 默认命令
+CMD ["sleep", "infinity"] 

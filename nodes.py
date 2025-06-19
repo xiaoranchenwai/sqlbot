@@ -7,6 +7,7 @@ from langchain_openai import ChatOpenAI
 from state import State
 from prompts import *
 from tools import *
+from sandbox import get_sandbox
 
 
 llm = ChatOpenAI(model="qwen3-235b", temperature=0.0, base_url='http://10.250.2.25:8004/v1', api_key='**')
@@ -81,10 +82,11 @@ def data_header_analysis_node(state: State):
     messages = [SystemMessage(content=DATA_HEADER_ANALYSIS_PROMPT.format(user_message=state['user_message']))]
     content_and_tools = []
     while True:
-        response = llm.bind_tools([create_file, str_replace, shell_exec]).invoke(messages)
+        response = llm.bind_tools([create_file, str_replace, shell_exec, read_file, list_files, sandbox_status]).invoke(messages)
         response = response.model_dump_json(indent=4, exclude_none=True)
         response = json.loads(response)
-        tools = {"create_file": create_file, "str_replace": str_replace, "shell_exec": shell_exec}  
+        tools = {"create_file": create_file, "str_replace": str_replace, "shell_exec": shell_exec,
+                "read_file": read_file, "list_files": list_files, "sandbox_status": sandbox_status}  
         extract_tools = get_tools(response)   
         if extract_tools:
             for tool in extract_tools:
@@ -182,10 +184,11 @@ def execute_node(state: State):
     content_and_tools = []
     tool_result = None
     while True:
-        response = llm.bind_tools([create_file, str_replace, shell_exec]).invoke(messages)
+        response = llm.bind_tools([create_file, str_replace, shell_exec, read_file, list_files, sandbox_status]).invoke(messages)
         response = response.model_dump_json(indent=4, exclude_none=True)
         response = json.loads(response)
-        tools = {"create_file": create_file, "str_replace": str_replace, "shell_exec": shell_exec}   
+        tools = {"create_file": create_file, "str_replace": str_replace, "shell_exec": shell_exec,
+                "read_file": read_file, "list_files": list_files, "sandbox_status": sandbox_status}   
         extract_tools = get_tools(response)   
         if extract_tools:
             for tool in extract_tools:
@@ -240,10 +243,11 @@ def report_node(state: State):
     messages = [HumanMessage(content=REPORT_PROMPT.format(observations = observations))]
     
     while True:
-        response = llm.bind_tools([create_file, shell_exec]).invoke(messages)
+        response = llm.bind_tools([create_file, shell_exec, read_file, list_files, sandbox_status]).invoke(messages)
         response = response.model_dump_json(indent=4, exclude_none=True)
         response = json.loads(response)
-        tools = {"create_file": create_file, "shell_exec": shell_exec} 
+        tools = {"create_file": create_file, "shell_exec": shell_exec,
+                "read_file": read_file, "list_files": list_files, "sandbox_status": sandbox_status} 
         extract_tools = get_tools(response)   
         if extract_tools:
             for tool in extract_tools:
