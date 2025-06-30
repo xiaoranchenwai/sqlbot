@@ -1,19 +1,21 @@
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
-from state import State
-from nodes import (
+from .state import State
+from .nodes import (
     report_node,
     execute_node,
     create_planner_node,
     update_planner_node,
-    data_header_analysis_node
+    data_header_analysis_node,
+    is_template_node
 )
 
 
 def _build_base_graph():
     """Build and return the base state graph with all nodes and edges."""
     builder = StateGraph(State)
-    builder.add_edge(START, "data_header_analysis_node")
+    builder.add_edge(START, "is_template_node")
+    builder.add_node("is_template_node", is_template_node)
     builder.add_node("data_header_analysis_node", data_header_analysis_node)
     builder.add_node("create_planner", create_planner_node)
     builder.add_node("update_planner", update_planner_node)
@@ -40,9 +42,13 @@ def build_graph():
 graph = build_graph()
 
 
-inputs = {"user_message": "根据所给文件夹中的数据生成数据分析报告，文件夹路径为/home/user/wyf/workspace/类型数据", 
-          "plan": None,
-          "observations": [], 
-          "final_report": ""}
+inputs = {"user_message": 'user_message', 
+            "plan": None,
+            "observations": [], 
+            "final_report": "",
+            "workspace": "工作路径",
+            "template": ""}
 
-graph.invoke(inputs, {"recursion_limit":100})
+
+outputs = graph.stream(inputs, {"recursion_limit":100}, stream_mode='updates')
+print(outputs)

@@ -18,10 +18,18 @@ class Plan(BaseModel):
     thought: str = ""
     steps: List[Step] = []
 
+class Tool(BaseModel):
+    name: str = ""
+    arguments: Dict = {}
+    result: str = ""
+
 class State(MessagesState):
     user_message: str = ""
-    plan: Plan
+    plan: Optional[Plan] = None
     observations: List = []
     final_report: str =  ""
     content_and_tools: List[Dict] = [{}]
+    workspace: str = ""
+    template: str = ""
     
+

@@ -15,6 +15,7 @@ class SandboxManager:
     
     def __init__(self, 
                  image: str = "python:3.9-slim",
+                 sandbox_dir: str = "sandbox",
                  memory_limit: str = "512m",
                  cpu_limit: str = "1.0",
                  timeout: int = 30):
@@ -33,7 +34,7 @@ class SandboxManager:
         self.cpu_limit = cpu_limit
         self.timeout = timeout
         self.container = None
-        self.sandbox_dir = None
+        self.sandbox_dir = sandbox_dir
         self.logger = logging.getLogger(__name__)
         
         # Ensure image is available
@@ -293,6 +294,7 @@ _sandbox_instance: Optional[SandboxManager] = None
 def get_sandbox() -> SandboxManager:
     """Get or create global sandbox instance"""
     global _sandbox_instance
+    from ..langgraph_dashboard.langgraph_api.src.main import _sandbox_instance
     if _sandbox_instance is None:
         _sandbox_instance = SandboxManager()
     return _sandbox_instance

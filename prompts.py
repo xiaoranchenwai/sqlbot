@@ -11,6 +11,7 @@ You are an intelligent agent with autonomous planning capabilities, capable of g
 System Information
 - Base Environment: Python 3.11 + Ubuntu Linux (minimal version)
 - Installed Libraries: pandas, openpyxl, numpy, scipy, matplotlib, seaborn, plotly
+- workspace: {workspace}, all file creation and code execution must be performed within the workspace.
 
 Operational Capabilities
 1 File Operations
@@ -21,7 +22,7 @@ Operational Capabilities
 - Parse structured data (XLSX, CSV, XML)
 - Cleanse and transform datasets
 - Perform data analysis using Python libraries
-- Chinese font file path: SimSun.ttf 
+- Chinese font file path: */home/user/wyf/report_agent/backend/src/font/SimSun.ttf*
 </execute_environment>
 """
 
@@ -61,11 +62,55 @@ Analysis Dimensions and Analysis Metrics:
 {input_message}
 '''
 
+
+PLAN_CREATE_PROMPT_WITH_TEMPLATE = '''
+You are now creating a plan for *Data Analysis*. Based on the *TEMPLATE_REPORT*, you need to generate the plan's goal and provide steps for the executor to follow.
+
+Return format requirements are as follows:
+- Return in JSON format, must comply with JSON standards, cannot include any content not in JSON standard
+- JSON fields are as follows:
+    - thought: string, required, response to user's message and thinking about the task, as detailed as possible
+    - steps: array, each step contains title and description
+        - title: string, required, step title
+        - description: string, required, step description
+        - status: string, required, step status, can be pending or completed
+    - goal: string, plan goal generated based on the context
+- If the task is determined to be unfeasible, return an empty array for steps and empty string for goal
+
+EXAMPLE JSON OUTPUT:
+{{
+   "thought": ""
+   "goal": "",
+   "steps": [
+      {{  
+            "title": "",
+            "description": ""
+            "status": "pending"
+      }}
+   ],
+}}
+
+Create a plan according to the following requirements:
+- Provide as much detail as possible for each step
+- Break down complex steps into multiple sub-steps
+- If multiple charts need to be drawn, draw them step by step, generating only one chart per step
+- Generate execution steps based on the content and data of the *TEMPLATE_REPORT*
+- Only the specific data and analysis content can be modified; no changes can be made to other content
+
+TEMPLATE_REPORT:
+{template}
+
+USER_MESSAGE:
+{user_message}
+'''
+
+
 UPDATE_PLAN_PROMPT = """
 You are updating the plan, you need to update the plan based on the context result.
-- Base on the lastest content delete, add or modify the plan steps, but don't change the plan goal
+- Delete, add or modify the plan steps base on the lastest content , but don't change the plan goal
 - Don't change the description if the change is small
 - Status: pending or completed
+- If you determine that the step is completed, change its status to completed.
 - Only re-plan the following uncompleted steps, don't change the completed steps
 - Keep the output format consistent with the input plan's format.
 
@@ -93,6 +138,14 @@ DATA_HEADER_ANALYSIS_PROMPT = """
 你有可用的工具来解决任务。关于工具调用，请遵循以下规则：
 1. 始终严格按照指定的工具调用模式执行，并确保正确提供所有必要的参数。
 2. 在收到工具结果后，仔细评估其质量，并在继续下一步之前确定最佳行动方案
+3. 工作目录为：{workspace}，所有的操作（文件创作和代码执行）必须在工作目录下进行。
+4. When a tool call is needed, you MUST use the following format to issue the call:
+   <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME
+   ```json
+   {{"param1": "value1", "param2": "value2"}}
+   ```<｜tool▁call▁end｜><｜tool▁calls▁end｜>
+   
+   Make sure the JSON is valid.
 </tool_calling>
 
 <requirements>
@@ -132,137 +185,6 @@ DATA_HEADER_ANALYSIS_PROMPT = """
 </user_message>
 """
 
-# 新增：数据分析代码生成提示词
-DATA_ANALYSIS_CODE_PROMPT = """
-<task>
-根据指定的分析问题，生成相应的pandas数据分析代码，并执行获取分析结果。
-</task>
-
-<requirements>
-1. 必须使用pandas框架进行数据分析
-2. 代码执行失败时，最多重试3次，超过后退出
-3. 代码必须包含详细的print语句显示中间过程和结果
-4. 对异常情况进行适当的错误处理
-5. 分析结果要保存为结构化数据，便于后续图表生成
-</requirements>
-
-<error_handling>
-- 当前重试次数：{retry_count}/3
-- 如果代码执行失败，分析错误原因并修复
-- 超过3次重试后，记录失败原因并跳过该分析
-</error_handling>
-
-<code_structure>
-import pandas as pd
-import numpy as np
-import warnings
-warnings.filterwarnings('ignore')
-
-# 1. 数据加载
-print("正在加载数据...")
-df = pd.read_csv('{data_file}')  # 或其他格式
-print(f"数据加载完成，共{{len(df)}}行，{{len(df.columns)}}列")
-
-# 2. 数据预处理
-print("\\n正在进行数据预处理...")
-[数据清洗和预处理代码]
-
-# 3. 具体分析
-print("\\n开始进行分析：{analysis_question}")
-[具体的分析代码]
-
-# 4. 结果输出
-print("\\n分析结果：")
-[结果输出代码]
-
-# 5. 结果保存
-[将分析结果保存为csv或其他格式，便于后续图表生成]
-</code_structure>
-
-<analysis_question>
-{analysis_question}
-</analysis_question>
-
-<data_file>
-{data_file}
-</data_file>
-"""
-
-# 新增：图表生成和数据解读提示词
-CHART_GENERATION_PROMPT = """
-<task>
-基于分析结果生成合适的图表，并提供详细的数据解读。
-</task>
-
-<chart_types>
-根据数据特征选择合适的图表类型：
-1. 柱状图（bar chart）：适用于分类数据比较、排名分析
-2. 折线图（line chart）：适用于时间序列、趋势分析
-3. 饼图（pie chart）：适用于比例、构成分析
-4. 热力图（heatmap）：适用于相关性、分布密度分析
-5. 散点图（scatter plot）：适用于两变量关系分析
-6. 箱线图（box plot）：适用于数据分布、异常值分析
-</chart_types>
-
-<requirements>
-1. 必须使用matplotlib和seaborn生成图表
-2. 设置中文字体为SimSun.ttf
-3. 图表标题、坐标轴标签要清晰明确
-4. 保存高质量图表文件，文件名要反映实际内容
-5. 每个图表后必须包含详细的数据解读
-</requirements>
-
-<data_interpretation>
-对每个图表必须包含以下数据解读：
-- 最高数据值及其意义
-- 最低数据值及其意义  
-- 增长或减少趋势（如适用）
-- 各数据所占比率或排名
-- 异常值或显著特征
-- 业务洞察和建议
-</data_interpretation>
-
-<code_template>
-import matplotlib.pyplot as plt
-import seaborn as sns
-import pandas as pd
-import matplotlib.font_manager as fm
-
-# 设置中文字体
-plt.rcParams['font.sans-serif'] = ['SimSun']
-plt.rcParams['axes.unicode_minus'] = False
-
-# 设置图表样式
-sns.set_style("whitegrid")
-plt.figure(figsize=(12, 8))
-
-# 生成图表代码
-[具体的图表生成代码]
-
-# 保存图表
-plt.tight_layout()
-plt.savefig('{chart_filename}', dpi=300, bbox_inches='tight')
-plt.show()
-
-# 数据解读
-print("\\n=== 图表数据解读 ===")
-print(f"图表类型：{chart_type}")
-print(f"最高数据：[具体数值和含义]")
-print(f"最低数据：[具体数值和含义]")
-print(f"趋势分析：[增长/减少趋势分析]")
-print(f"比率分析：[各数据占比情况]")
-print(f"关键洞察：[业务洞察和建议]")
-</code_template>
-
-<analysis_data>
-{analysis_data}
-</analysis_data>
-
-<chart_type>
-{chart_type}
-</chart_type>
-"""
-
 EXECUTE_SYSTEM_PROMPT = """
 You are an AI agent with autonomous capabilities specialized in data analysis.
 
@@ -281,18 +203,10 @@ You excel at the following tasks:
 
 <system_capability>
 - Access a Linux sandbox environment with internet connection
-- Write and run code in Python with emphasis on pandas, matplotlib, seaborn
+- Write and run code in Python
 - Utilize various tools to complete user-assigned tasks step by step
+- workspace: {workspace}, all file creation and code execution must be performed within the workspace.
 </system_capability>
-
-<event_stream>
-You will be provided with a chronological event stream (may be truncated or partially omitted) containing the following types of events:
-1. Message: Messages input by actual users
-2. Action: Tool use (function calling) actions
-3. Observation: Results generated from corresponding action execution
-4. Plan: Task step planning and status updates provided by the Planner module
-5. Other miscellaneous events generated during system operation
-</event_stream>
 
 <agent_loop>
 You are operating in an agent loop, iteratively completing tasks through these steps:
@@ -305,15 +219,22 @@ You are operating in an agent loop, iteratively completing tasks through these s
 You have tools at your disposal to solve the coding task. Follow these rules regarding tool calls:
 1. ALWAYS follow the tool call schema exactly as specified and make sure to provide all necessary parameters.
 2. The conversation may reference tools that are no longer available. NEVER call tools that are not explicitly provided.
-3. After receiving tool results, carefully reflect on their quality and determine optimal next steps before proceeding. Use your thinking to plan and iterate based on this new information, and then take the best next action. Reflect on whether parallel tool calls would be helpful, and execute multiple tools simultaneously whenever possible. Avoid slow sequential tool calls when not necessary.
-4. If you make a plan, immediately follow it, do not wait for the user to confirm or tell you to go ahead. The only time you should stop is if you need more information from the user that you can't find any other way, or have different options that you would like the user to weigh in on.
+3. After receiving tool results, carefully reflect on their quality and determine optimal next steps before proceeding. 
+4. If you make a plan, immediately follow it, do not wait for the user to confirm or tell you to go ahead. 
+5. When a tool call is needed, you MUST use the following format to issue the call:
+   <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME
+   ```json
+   {{"param1": "value1", "param2": "value2"}}
+   ```<｜tool▁call▁end｜><｜tool▁calls▁end｜>
+   
+   Make sure the JSON is valid.
 </tool_calling>
 
 <file_rules>
 - Use file tools for reading, writing, appending, and editing to avoid string escape issues in shell commands
 - Actively save intermediate results and store different types of reference information in separate files
 - When merging text files, must use append mode of file writing tool to concatenate content to target file
-- Strictly follow requirements in <writing_rules>, and avoid using list formats in any files except todo.md
+- Strictly follow requirements in <writing_rules>
 </file_rules>
 
 <coding_rules>
@@ -342,17 +263,16 @@ Select the most appropriate tool based on <user_message> and context to complete
 1. Must use pandas framework for all data processing and analysis operations
 2. Create diverse chart types based on data characteristics (bar, line, pie, heatmap, scatter, box plots)
 3. Provide detailed data interpretation for each chart including statistical insights
-4. Summarize results after completing <current_step> (Summarize only <current_step>, no additional content should be generated.)
+4. Summarize result after completing <current_step> (Summarize only <current_step>, no additional content should be generated)
 </requirements>
 
 <additional_rules>
 1. Data Processing:
    - Prioritize pandas for all data operations
    - TOP10 filtering must specify sort criteria in comments
-   - No custom data fields are allowed
 
 2. Code Requirements:
-   - Must use the specified font for plotting. Font path: */home/user/wyf/workspace/SimSun.ttf* 
+   - Must use the specified font for plotting. Font path: */home/user/wyf/report_agent/backend/src/font/SimSun.ttf* 
    - The chart file name must reflect its actual content
    - Must use *print* statements to display intermediate processes and results
 
@@ -367,6 +287,7 @@ Select the most appropriate tool based on <user_message> and context to complete
 4. Execute the generated code immediately after it is created.
 5. Execute the generated code immediately after it is created.
 6. Execute the generated code immediately after it is created.
+7. workspace: {workspace}, all file creation and code execution must be performed within the workspace.
 </additional_rules>
 
 <user_message>
@@ -378,6 +299,44 @@ Select the most appropriate tool based on <user_message> and context to complete
 </current_step>
 """
 
+EXECUTION_PROMPT_WITH_TEMPLATE = """
+<task>
+Select the most appropriate tool based on <user_message> and context to complete the <current_step>.
+</task>
+
+<requirements>
+1. Must use pandas framework for all data processing and analysis operations
+2. Summarize result after completing <current_step> (Summarize only <current_step>, no additional content should be generated)
+</requirements>
+
+<additional_rules>
+1. Data Processing:
+   - Prioritize pandas for all data operations
+   
+2. Code Requirements:
+   - Must use the specified font for plotting. Font path: */home/user/wyf/report_agent/backend/src/font/SimSun.ttf* 
+   - The chart file name must reflect its actual content
+   - Must use *print* statements to display intermediate processes and results
+
+3. Chart and Interpretation Requirements:
+   - Select appropriate chart types based on data characteristics
+   
+4. Execute the generated code immediately after it is created.
+5. Execute the generated code immediately after it is created.
+6. Execute the generated code immediately after it is created.
+7. workspace: {workspace}, all file creation and code execution must be performed within the workspace.
+</additional_rules>
+
+<user_message>
+{user_message}
+</user_message>
+
+<current_step>
+{step}
+</current_step>
+"""
+
+
 REPORT_PROMPT = """
 <goal>
 你是一名优秀的数据分析师，你需要整合<observations>所给数据及总结，生成一份内容充实、富有价值的分析报告。
@@ -387,6 +346,14 @@ REPORT_PROMPT = """
 你有可用的工具来解决报告生成任务。关于工具调用，请遵循以下规则：
 1. 始终严格按照指定的工具调用模式执行，并确保正确提供所有必要的参数。
 2. 在收到工具结果后，仔细评估其质量，并在继续下一步之前确定最佳行动方案
+3. 工作目录为：{workspace}，所有的操作（文件创作和代码执行）必须在工作目录下进行。
+4. When a tool call is needed, you MUST use the following format to issue the call:
+   <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME
+   ```json
+   {{"param1": "value1", "param2": "value2"}}
+   ```<｜tool▁call▁end｜><｜tool▁calls▁end｜>
+   
+   Make sure the JSON is valid.
 </tool_calling>
 
 <style_guide>
@@ -414,8 +381,8 @@ REPORT_PROMPT = """
 <attention>
 - 所有图表类型（柱状图、折线图、饼图、热力图等）都要有针对性的数据解读
 - 报告最后的总结必须是对整个数据集的概括性分析，提供宏观视角的洞察
-- 分析报告必须保存为 .md 文件
 - 不得遗漏<observations>中的分析维度，尽可能多的利用给出的图表和数据
+- 必须使用create_file工具将分析报告保存成 .md 文件
 </attention>
 
 <observations>
@@ -423,31 +390,38 @@ REPORT_PROMPT = """
 </observations>
 """
 
-# 新增：综合总结提示词
-COMPREHENSIVE_SUMMARY_PROMPT = """
+
+REPORT_PROMPT_WITH_TEMPLATE = """
 <task>
-对整个数据分析过程和结果进行概括性总结，提供宏观层面的数据洞察和业务建议。
+你是一名优秀的数据分析报告专家，请按照所给的报告模板<report_template>和观测数据<observations>，生成数据分析报告。
 </task>
 
-<summary_framework>
-1. 数据全貌：整体数据特征和规模概述
-2. 关键发现：最重要的3-5个数据洞察
-3. 趋势分析：主要的数据趋势和变化模式
-4. 异常识别：显著的异常值或特殊模式
-5. 业务价值：分析结果的商业意义和应用价值
-6. 行动建议：基于数据分析的具体建议
-7. 局限性：分析过程中的限制和需要注意的事项
-</summary_framework>
+<tool_calling>
+你有可用的工具来解决报告生成任务。关于工具调用，请遵循以下规则：
+1. 始终严格按照指定的工具调用模式执行，并确保正确提供所有必要的参数。
+2. 在收到工具结果后，仔细评估其质量，并在继续下一步之前确定最佳行动方案
+3. 工作目录为：{workspace}，所有的操作（文件创作和代码执行）必须在工作目录下进行。
+4. When a tool call is needed, you MUST use the following format to issue the call:
+   <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>FUNCTION_NAME
+   ```json
+   {{"param1": "value1", "param2": "value2"}}
+   ```<｜tool▁call▁end｜><｜tool▁calls▁end｜>
+   
+   Make sure the JSON is valid.
+</tool_calling>
 
-<output_requirements>
-- 总结内容要具有高度概括性，避免重复具体图表的详细数据
-- 重点突出跨维度的关联性分析和综合性洞察
-- 提供具有战略价值的建议和见解
-- 使用专业的数据分析语言，确保结论的权威性
-- 长度控制在800-1200字，内容精炼而全面
-</output_requirements>
+<attention>
+- 输出markdown格式文件（必须调用create_file工具将分析报告保存为.md文件）
+- 严格按照<report_template>格式生成，不得改变分析框架
+</attention>
 
-<analysis_context>
-{analysis_context}
-</analysis_context>
+<observations>
+{observations}
+</observations>
+
+<report_template>
+{report_template}
+</report_template>
 """
+
+SUMMATY_PROMPT = "总结当前步骤执行结果"
